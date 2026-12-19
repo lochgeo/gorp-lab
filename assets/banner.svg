@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" role="img" aria-labelledby="title desc">
+  <title id="title">gorp-lab</title>
+  <desc id="desc">Gorp Lab — the local development and benchmarking lab for Gorp: eight signing algorithms, a JWKS server, and a controlled-rate load generator.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#03211E"/>
+      <stop offset="0.55" stop-color="#064E4A"/>
+      <stop offset="1" stop-color="#0B7A6E"/>
+    </linearGradient>
+    <linearGradient id="flask" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2DD4BF"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="380" rx="24" fill="url(#bg)"/>
+  <circle cx="1040" cy="330" r="330" fill="url(#glow)"/>
+  <circle cx="120" cy="360" r="220" fill="url(#glow)" opacity="0.6"/>
+
+  <!-- benchmark bars, right side -->
+  <g fill="#5EEAD4">
+    <rect x="892" y="252" width="42" height="64" rx="8" fill-opacity="0.45"/>
+    <rect x="952" y="212" width="42" height="104" rx="8" fill-opacity="0.65"/>
+    <rect x="1012" y="162" width="42" height="154" rx="8" fill-opacity="0.85"/>
+    <rect x="1072" y="104" width="42" height="212" rx="8"/>
+  </g>
+  <path d="M872 316 H1136" stroke="#99F6E4" stroke-opacity="0.5" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="1024" cy="196" r="6" fill="#FFFFFF"/>
+  <path d="M898 246 L958 206 L1018 156 L1078 96" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- logo mark: flask -->
+  <rect x="72" y="108" width="164" height="164" rx="38" fill="#FFFFFF" fill-opacity="0.08" stroke="#5EEAD4" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M136 132 H172 L172 192 L210 254 C216 264 208 276 196 276 H112 C100 276 92 264 98 254 L136 192 Z" fill="url(#flask)"/>
+  <path d="M116 232 H192 L202 252 C205 258 201 264 194 264 H114 C107 264 103 258 106 252 Z" fill="#FFFFFF" fill-opacity="0.85"/>
+  <circle cx="154" cy="218" r="6" fill="#04211E" fill-opacity="0.55"/>
+  <circle cx="170" cy="204" r="4" fill="#04211E" fill-opacity="0.4"/>
+  <circle cx="142" cy="200" r="3.5" fill="#04211E" fill-opacity="0.4"/>
+
+  <!-- wordmark + tagline -->
+  <text x="272" y="200" font-family="Arial, Helvetica, sans-serif" font-size="104" font-weight="bold" letter-spacing="-3" fill="#FFFFFF">gorp-lab</text>
+  <text x="278" y="246" font-family="Arial, Helvetica, sans-serif" font-size="21" font-weight="bold" letter-spacing="8" fill="#5EEAD4">LOCAL BENCHMARK LAB</text>
+  <text x="276" y="296" font-family="Arial, Helvetica, sans-serif" font-size="26" fill="#CCFBF1">Eight signing algorithms, one loopback lab —</text>
+  <text x="276" y="332" font-family="Arial, Helvetica, sans-serif" font-size="26" fill="#CCFBF1">measure Gorp end to end, honestly.</text>
+</svg>

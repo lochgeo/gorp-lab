@@ -1,3 +1,14 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="gorp-lab — local benchmark lab" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/lochgeo/gorp-lab/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lochgeo/gorp-lab/ci.yml?style=for-the-badge&amp;label=CI" alt="CI"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?style=for-the-badge&amp;logo=go&amp;logoColor=white" alt="Go 1.27.5"></a>
+  <img src="https://img.shields.io/badge/Algorithms-8_lab-0F766E?style=for-the-badge" alt="8 lab algorithms">
+  <img src="https://img.shields.io/badge/Network-Loopback_only-0F766E?style=for-the-badge" alt="Loopback only">
+</p>
+
 # gorp-lab
 
 Local development and benchmarking lab for [Gorp](https://github.com/lochgeo/gorp): eight signing algorithms, a public JWKS server, a token generator, a header-echo resource server, and a controlled-rate load generator. It is a separate repository from Gorp; Gorp does not contain the lab.
@@ -35,7 +46,8 @@ Once running:
 - Gorp metrics: `http://127.0.0.1:9090/metrics`
 - Gorp admin: `http://127.0.0.1:9091/admin/status` and `/admin/jwks`
 - JWKS server: `http://127.0.0.1:9001/.well-known/jwks.json`
-- Resource echo server: `http://127.0.0.1:9002/health`
+- Resource echo server: `http://127.0.0.1:9002/ping` (plain smoke check), `/whoami` and `/echo` (via Gorp)
+- The resource server's own `/health` exists only as a startup-script wait target. It is **not** Gorp's health endpoint — see the endpoint table under [Benchmarking Gorp properly](#benchmarking-gorp-properly).
 
 Other common commands:
 
@@ -54,6 +66,88 @@ make test
 Gorp is started with `test-config/local.yaml`. That config expects Gorp on `:8080` (metrics on `:9090`, admin on `127.0.0.1:9091`), trusts issuer `http://localhost:9001` via `http://127.0.0.1:9001/.well-known/jwks.json` (explicit loopback avoids Windows `localhost` IPv6 ambiguity), allows all eight lab algorithms and audience `resource-api`, and proxies `/` to `http://127.0.0.1:9002` with auth enabled (`/health` is unauthenticated; `/admin` requires the `admin` scope; `/echo` demonstrates route-level issuer/audience/header policies; `/echo-auth` demonstrates `forward_authorization: true`). It also enables a header allowlist (`test-config/headers.allowlist.yaml`), extra claim mapping (`tenant_id` -> `X-Gorp-Tenant`), response header hygiene, request IDs, and admin endpoints. `token-gen` accepts `--tenant-id` to emit the example extra claim.
 
 Logs are written to `.run/<service>.log`; `make lab-down` stops services using the local PID files.
+
+## Benchmarking Gorp properly
+
+The lab exists to measure **Gorp**, not the load generator: `loadgen` drives controlled-rate traffic at Gorp (`:8080`), Gorp verifies each token and proxies to the resource server (`:9002`), and the JWKS server (`:9001`) is only consulted in the background when keys refresh — never per request.
+
+```text
+loadgen ──► gorp :8080 ──► resource-server :9002     (hot path, measured)
+                 ▲
+                 └── background JWKS refresh ── jwks-server :9001
+```
+
+### Endpoint map (the `/health` confusion, settled)
+
+Many endpoints share the name `/health`. They belong to different processes — only two of them say anything about Gorp:
+
+| URL | Process | Meaning | Use it for |
+|---|---|---|---|
+| `http://127.0.0.1:8080/health/live` | Gorp proxy | Process is up | Liveness |
+| `http://127.0.0.1:8080/health/ready` | Gorp proxy | JWKS loaded for every issuer **and** not draining | **Gate benchmarks on this** |
+| `http://127.0.0.1:9090/health/live`, `/health/ready` | Gorp metrics listener | Same Gorp health handlers, metrics port | Liveness/readiness via `:9090` |
+| `http://127.0.0.1:9002/ping` | Resource-server fixture | `{"status":"ok","service":"resource-server"}` | Plain "is the fixture up?" smoke check |
+| `http://127.0.0.1:9002/health` | Resource-server fixture | `{"status":"ok"}` — exists only so `lab-up` can wait for the fixture | Nothing in Gorp-land; do not copy this pattern as your app's health endpoint |
+| `http://127.0.0.1:9001/health` | JWKS-server fixture | Same idea, for the JWKS fixture | Startup waiting only |
+
+In particular, `resource-server` `/health` returning 200 tells you **nothing** about Gorp. Benchmarks must wait for Gorp `/health/ready` = 200 (the scripts already do).
+
+### The workflow, step by step
+
+```bash
+# 0. Get latest of BOTH repos (the lab builds the sibling ../gorp checkout)
+git -C ../gorp pull --ff-only
+git pull --ff-only
+
+# 1. Dependencies and keys (lab-up regenerates keys automatically if missing)
+make setup
+make keys
+
+# 2. Start everything; wait until gorp reports ready
+make lab-up
+curl -fsS http://127.0.0.1:8080/health/ready    # {"status":"ready"} — do not bench before this
+curl -fsS http://127.0.0.1:9002/ping            # resource fixture smoke check
+make lab-status
+
+# 3. Sanity first: a benchmark on a broken lab measures nothing
+make e2e
+
+# 4. Run the full suite (defaults: RATE=1000, DURATION=5s, CONCURRENCY=100)
+make benchmark
+
+# 5. Stop the lab when done
+make lab-down
+```
+
+`make benchmark` runs fourteen 5-second scenarios back to back and writes one CSV row each to `results/benchmark.csv` (`scenario,algorithm,rps,p50_ms,p95_ms,p99_ms,errors`):
+
+| Scenario | What it isolates |
+|---|---|
+| `baseline-no-token` | Gorp + resource server with **no token verification** (`GET /health` through Gorp, no `Authorization`) — the floor every authenticated number sits on |
+| `PS256`, `PS384`, `RS256`, `ES256`, `ES384`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | One algorithm per run against `/whoami` (the realistic authenticated+proxied path) |
+| `mixed` | Equal-weight mix of all eight algorithms |
+| `mixed-concurrency-100/500/1000` | Same mixed load with the loadgen concurrency cap raised |
+| `mixed-max-conns-50/200` | Mixed load with loadgen `MaxConnsPerHost`/`MaxIdleConnsPerHost` capped |
+
+Overrides (same variables work for `make load-*`):
+
+```bash
+make benchmark RATE=2000 DURATION=10s CONCURRENCY=200
+make load-mldsa65 RATE=500 DURATION=10s CONCURRENCY=50   # single-scenario quick run
+```
+
+### Reading the results
+
+- **`errors` must be 0.** Any non-zero error count (non-2xx, timeout, transport failure) invalidates the row — fix the lab/config first, don't average it away.
+- **`rps` is achieved throughput** (`completed / elapsed`), not the target. If achieved < target, the generator waited on its concurrency semaphore: you are measuring the machine (often the generator itself), not offering the load you asked for.
+- **Latency is nearest-rank p50/p95/p99 over completed attempts**, in milliseconds. Watch p99 for the saturation knee: flat p99 as rate/concurrency rises = headroom; p99 climbing = you found the ceiling.
+- **Only compare rows with identical `RATE`/`DURATION`/`CONCURRENCY`** and the same machine state. Laptop noise is roughly ±10–15%; run the suite at least twice (three is better) and compare medians, commit hashes and lab/Gorp versions recorded alongside.
+
+### Methodology — what these numbers are and are not
+
+- **Tokens are pre-signed** into a pool (16 per algorithm) before the timed run and round-robined; signing cost is never in the loop. Per-request work measured is exactly Gorp's: parse, verify, claims/policy checks, header handling, proxying.
+- **Plain HTTP on loopback, one machine.** Gorp, the resource server and the load generator share CPU, so results are *conservative* relative to a dedicated Gorp pod — and exclude TLS, ingress, CNI and real network costs. At the default 1,000 RPS the lab is far from saturation (latency stays in low milliseconds, also at concurrency 1000); raise `RATE` to find *your* knee, and expect load-generator timeouts when a single laptop saturates.
+- **Derive capacity from CPU, not RPS alone:** measure Gorp process/container CPU delta over a run, divide by completed requests (`cpu_seconds_per_request`), then size with `required_vCPU = target_RPS × cpu_seconds_per_request / target_utilization` as in Gorp's [Performance and sizing](https://github.com/lochgeo/gorp/blob/main/docs/performance.md). Keep `results/benchmark.csv` out of git (it is ignored): copy it aside with the date, Gorp commit and parameters, e.g. `results/benchmark-2026-12-19-3a66348.csv`, before the next run overwrites it.
 
 ## Manual run (without the Makefile)
 
@@ -191,7 +285,8 @@ Trusted identity header contract:
 
 Endpoints:
 
-- `GET /health` -> `200 {"status":"ok"}`.
+- `GET /ping` -> `200 {"status":"ok","service":"resource-server"}`. The plain smoke/liveness check for the fixture itself; prefer this when you just want "is the resource server up?".
+- `GET /health` -> `200 {"status":"ok"}`. Startup-script wait target only — not Gorp's health endpoint (Gorp serves `/health/live` and `/health/ready` on `:8080`/`:9090`; see [Benchmarking Gorp properly](#benchmarking-gorp-properly)).
 - `GET /whoami` -> HTTP `200` always:
   - Authenticated:
     `{"status":"ok","identity":{"subject":"...","issuer":"...","client_id":"...","audience":["..."],"scope":["..."],"token_expiry":"..."},"gateway":{"authenticated":true}}`

@@ -23,6 +23,15 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
+// pingResponse is returned by /ping, the plain smoke-test endpoint. It is
+// deliberately not named /health: /health on this fixture exists only as
+// the startup-script's wait target, and borrowing the name invites copying
+// it as if it were Gorp's /health/live or /health/ready endpoints.
+type pingResponse struct {
+	Status  string `json:"status"`
+	Service string `json:"service"`
+}
+
 type errorResponse struct {
 	Error string `json:"error"`
 }
@@ -59,6 +68,11 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, healthResponse{Status: "ok"})
+	case "/ping":
+		if !requireGET(w, r) {
+			return
+		}
+		writeJSON(w, http.StatusOK, pingResponse{Status: "ok", Service: "resource-server"})
 	case "/whoami":
 		if !requireGET(w, r) {
 			return
@@ -134,7 +148,7 @@ func run(args []string, stderr io.Writer) int {
 	addr := fs.String("addr", "127.0.0.1:9002", "loopback listen address")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: resource-server [--addr 127.0.0.1:9002]\n\n")
-		fmt.Fprintf(fs.Output(), "Serves GET /health, /whoami, /echo and /headers using the X-Gorp-* identity headers.\n\n")
+		fmt.Fprintf(fs.Output(), "Serves GET /ping, /health, /whoami, /echo and /headers using the X-Gorp-* identity headers.\n\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

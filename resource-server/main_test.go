@@ -81,6 +81,19 @@ func TestHealthAndUnauthenticatedWhoami(t *testing.T) {
 	}
 }
 
+func TestPing(t *testing.T) {
+	ts := httptest.NewServer(newServer())
+	defer ts.Close()
+
+	resp, body := request(t, ts.Client(), http.MethodGet, ts.URL+"/ping", nil)
+	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"status":"ok","service":"resource-server"}` {
+		t.Fatalf("/ping = %d %q", resp.StatusCode, body)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("/ping Content-Type = %q", ct)
+	}
+}
+
 func TestWhoamiAuthenticated(t *testing.T) {
 	ts := httptest.NewServer(newServer())
 	defer ts.Close()
@@ -265,7 +278,7 @@ func TestMethodsAndNotFound(t *testing.T) {
 	defer ts.Close()
 	client := ts.Client()
 
-	for _, path := range []string{"/health", "/whoami", "/echo", "/headers"} {
+	for _, path := range []string{"/health", "/ping", "/whoami", "/echo", "/headers"} {
 		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
 			resp, body := request(t, client, method, ts.URL+path, nil)
 			if resp.StatusCode != http.StatusMethodNotAllowed {
