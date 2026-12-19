@@ -117,7 +117,7 @@ else
 fi
 expect_status_and_body "Gorp admin status" 200 '"jwks_ready":true' GET http://127.0.0.1:9091/admin/status
 expect_status_and_body "Gorp admin status generation" 200 '"generation":1' GET http://127.0.0.1:9091/admin/status
-expect_status_and_body "Gorp admin JWKS status" 200 '"key_count":8' GET http://127.0.0.1:9091/admin/jwks
+expect_status_and_body "Gorp admin JWKS status" 200 '"key_count":9' GET http://127.0.0.1:9091/admin/jwks
 expect_status "Gorp admin pprof disabled" 404 GET http://127.0.0.1:9091/debug/pprof/
 expect_status "Admin live health" 200 GET http://127.0.0.1:9091/health/live
 expect_status "Admin ready health" 200 GET http://127.0.0.1:9091/health/ready
@@ -129,7 +129,7 @@ expect_status_and_body "Resource server health" 200 '"status":"ok"' GET http://1
 expect_status "Public /health through Gorp without token" 200 GET http://127.0.0.1:8080/health
 
 echo "==> Valid tokens for all 8 algorithms"
-for alg in PS256 PS384 RS256 ES256 ES384 ML-DSA-44 ML-DSA-65 ML-DSA-87; do
+for alg in PS256 PS384 RS256 ES256 ES384 ML-DSA-44 ML-DSA-65 ML-DSA-87 EdDSA; do
   token="$(token_for --alg "$alg")"
   expect_status_and_body "Valid $alg token via Gorp" 200 '"subject":"lochan"' GET http://127.0.0.1:8080/whoami "$token"
   if grep -q '"authenticated":true' "$BODY"; then

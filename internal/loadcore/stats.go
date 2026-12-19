@@ -185,6 +185,7 @@ type SummaryConfig struct {
 	URL                 string  `json:"url"`
 	Method              string  `json:"method"`
 	PoolSize            int     `json:"pool_size"`
+	PayloadPadBytes     int     `json:"payload_pad_bytes"`
 	TokenTTL            string  `json:"token_ttl"`
 	EffectiveTokenTTL   string  `json:"effective_token_ttl"`
 	Timeout             string  `json:"timeout"`

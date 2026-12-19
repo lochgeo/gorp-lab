@@ -3,6 +3,7 @@ package labkeys
 import (
 	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
@@ -62,6 +63,12 @@ func GenerateKey(spec AlgSpec) (*Key, error) {
 		priv, err = ecdsa.GenerateKey(spec.Curve, rand.Reader)
 	case FamilyMLDSA:
 		priv, err = mldsa.GenerateKey(spec.MLDSAParams)
+	case FamilyEdDSA:
+		// ed25519.GenerateKey returns (public, private, err); the public
+		// half is also taken from the signer below.
+		var edPriv ed25519.PrivateKey
+		_, edPriv, err = ed25519.GenerateKey(rand.Reader)
+		priv = edPriv
 	default:
 		return nil, fmt.Errorf("unsupported key family %q", spec.Family)
 	}
@@ -130,6 +137,15 @@ func validatePrivate(spec AlgSpec, priv crypto.PrivateKey) error {
 		if pub.Parameters() != spec.MLDSAParams {
 			return fmt.Errorf("ML-DSA parameter set does not match %s", spec.Name)
 		}
+	case FamilyEdDSA:
+		k, ok := priv.(ed25519.PrivateKey)
+		if !ok || len(k) != ed25519.PrivateKeySize {
+			return fmt.Errorf("expected Ed25519 private key, got %T", priv)
+		}
+		pub, ok := k.Public().(ed25519.PublicKey)
+		if !ok || len(pub) != ed25519.PublicKeySize {
+			return errors.New("Ed25519 private key has no public half")
+		}
 	default:
 		return fmt.Errorf("unsupported key family %q", spec.Family)
 	}
@@ -167,6 +183,11 @@ func validatePublic(spec AlgSpec, pub crypto.PublicKey) error {
 		}
 		if k.Parameters() != spec.MLDSAParams {
 			return fmt.Errorf("ML-DSA parameter set does not match %s", spec.Name)
+		}
+	case FamilyEdDSA:
+		k, ok := pub.(ed25519.PublicKey)
+		if !ok || len(k) != ed25519.PublicKeySize {
+			return fmt.Errorf("expected Ed25519 public key, got %T", pub)
 		}
 	default:
 		return fmt.Errorf("unsupported key family %q", spec.Family)

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gorp-lab/internal/labkeys"
 )
 
 func TestBuildPlan(t *testing.T) {
@@ -43,15 +45,15 @@ func TestBuildPlan(t *testing.T) {
 		if plan.Mode != "mixed" || plan.Label != "MIXED" {
 			t.Fatalf("plan = %+v", plan)
 		}
-		if len(plan.Weights) != 8 {
-			t.Fatalf("got %d weights, want 8", len(plan.Weights))
+		if len(plan.Weights) != len(labkeys.Specs()) {
+			t.Fatalf("got %d weights, want %d", len(plan.Weights), len(labkeys.Specs()))
 		}
 		for i, w := range plan.Weights {
 			if w.Weight != 1 {
 				t.Errorf("weight[%d] = %v, want 1", i, w.Weight)
 			}
-			if math.Abs(w.Fraction-0.125) > 1e-12 {
-				t.Errorf("fraction[%d] = %v, want 0.125", i, w.Fraction)
+			if math.Abs(w.Fraction-1.0/float64(len(labkeys.Specs()))) > 1e-12 {
+				t.Errorf("fraction[%d] = %v, want %v", i, w.Fraction, 1.0/float64(len(labkeys.Specs())))
 			}
 		}
 	})

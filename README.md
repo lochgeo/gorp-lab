@@ -5,13 +5,13 @@
 <p align="center">
   <a href="https://github.com/lochgeo/gorp-lab/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lochgeo/gorp-lab/ci.yml?style=for-the-badge&amp;label=CI" alt="CI"></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27.5-00ADD8?style=for-the-badge&amp;logo=go&amp;logoColor=white" alt="Go 1.27.5"></a>
-  <img src="https://img.shields.io/badge/Algorithms-8_lab-0F766E?style=for-the-badge" alt="8 lab algorithms">
+  <img src="https://img.shields.io/badge/Algorithms-9_lab-0F766E?style=for-the-badge" alt="9 lab algorithms">
   <img src="https://img.shields.io/badge/Network-Loopback_only-0F766E?style=for-the-badge" alt="Loopback only">
 </p>
 
 # gorp-lab
 
-Local development and benchmarking lab for [Gorp](https://github.com/lochgeo/gorp): eight signing algorithms, a public JWKS server, a token generator, a header-echo resource server, and a controlled-rate load generator. It is a separate repository from Gorp; Gorp does not contain the lab.
+Local development and benchmarking lab for [Gorp](https://github.com/lochgeo/gorp): nine signing algorithms, a public JWKS server, a token generator, a header-echo resource server, and a controlled-rate load generator. It is a separate repository from Gorp; Gorp does not contain the lab.
 
 - Go 1.27.5 (required for `crypto/mldsa` and ML-DSA support in `github.com/go-jose/go-jose/v4 v4.1.9`).
 - GNU Make and a POSIX bash (on Windows: Git Bash / MSYS2) for the one-command workflow.
@@ -29,7 +29,7 @@ cd gorp-lab
 
 make keys        # optional; lab-up generates keys automatically if missing
 make lab-up      # builds sibling ../gorp + lab services, starts everything
-make e2e         # end-to-end token/header/policy test matrix (52 checks)
+make e2e         # end-to-end token/header/policy test matrix (54 checks)
 make benchmark   # 1,000 RPS default scenarios -> results/benchmark.csv
 make lab-down    # stop services
 ```
@@ -63,7 +63,7 @@ make lab-status
 make test
 ```
 
-Gorp is started with `test-config/local.yaml`. That config expects Gorp on `:8080` (metrics on `:9090`, admin on `127.0.0.1:9091`), trusts issuer `http://localhost:9001` via `http://127.0.0.1:9001/.well-known/jwks.json` (explicit loopback avoids Windows `localhost` IPv6 ambiguity), allows all eight lab algorithms and audience `resource-api`, and proxies `/` to `http://127.0.0.1:9002` with auth enabled (`/health` is unauthenticated; `/admin` requires the `admin` scope; `/echo` demonstrates route-level issuer/audience/header policies; `/echo-auth` demonstrates `forward_authorization: true`). It also enables a header allowlist (`test-config/headers.allowlist.yaml`), extra claim mapping (`tenant_id` -> `X-Gorp-Tenant`), response header hygiene, request IDs, and admin endpoints. `token-gen` accepts `--tenant-id` to emit the example extra claim.
+Gorp is started with `test-config/local.yaml`. That config expects Gorp on `:8080` (metrics on `:9090`, admin on `127.0.0.1:9091`), trusts issuer `http://localhost:9001` via `http://127.0.0.1:9001/.well-known/jwks.json` (explicit loopback avoids Windows `localhost` IPv6 ambiguity), allows all nine lab algorithms and audience `resource-api`, and proxies `/` to `http://127.0.0.1:9002` with auth enabled (`/health` is unauthenticated; `/admin` requires the `admin` scope; `/echo` demonstrates route-level issuer/audience/header policies; `/echo-auth` demonstrates `forward_authorization: true`). It also enables a header allowlist (`test-config/headers.allowlist.yaml`), extra claim mapping (`tenant_id` -> `X-Gorp-Tenant`), response header hygiene, request IDs, and admin endpoints. `token-gen` accepts `--tenant-id` to emit the example extra claim.
 
 Logs are written to `.run/<service>.log`; `make lab-down` stops services using the local PID files.
 
@@ -119,13 +119,14 @@ make benchmark
 make lab-down
 ```
 
-`make benchmark` runs fourteen 5-second scenarios back to back and writes one CSV row each to `results/benchmark.csv` (`scenario,algorithm,rps,p50_ms,p95_ms,p99_ms,errors`):
+`make benchmark` runs twenty-five 5-second scenarios back to back and writes one CSV row each to `results/benchmark.csv` (`scenario,algorithm,rps,p50_ms,p95_ms,p99_ms,errors`):
 
 | Scenario | What it isolates |
 |---|---|
 | `baseline-no-token` | Gorp + resource server with **no token verification** (`GET /health` through Gorp, no `Authorization`) — the floor every authenticated number sits on |
-| `PS256`, `PS384`, `RS256`, `ES256`, `ES384`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | One algorithm per run against `/whoami` (the realistic authenticated+proxied path) |
-| `mixed` | Equal-weight mix of all eight algorithms |
+| `PS256`, `PS384`, `RS256`, `ES256`, `ES384`, `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, `EdDSA` | One algorithm per run against `/whoami` (the realistic authenticated+proxied path) |
+| `fat-<alg>` (per algorithm) | Same as above, but every pooled token carries a 1 KiB synthetic `app_data` claim (`--payload-pad-bytes 1024`) — the "fat JWT" scenario for payloads carrying application data |
+| `mixed` | Equal-weight mix of all nine algorithms |
 | `mixed-concurrency-100/500/1000` | Same mixed load with the loadgen concurrency cap raised |
 | `mixed-max-conns-50/200` | Mixed load with loadgen `MaxConnsPerHost`/`MaxIdleConnsPerHost` capped |
 
@@ -208,10 +209,11 @@ Flags: `--keys-dir` (default `keys`), `--force`.
 | `ML-DSA-44` | `mldsa-44.pem` | `mldsa-44-001` | ML-DSA-44 |
 | `ML-DSA-65` | `mldsa-65.pem` | `mldsa-65-001` | ML-DSA-65 |
 | `ML-DSA-87` | `mldsa-87.pem` | `mldsa-87-001` | ML-DSA-87 |
+| `EdDSA` | `ed25519.pem` | `ed25519-001` | Ed25519 (OKP) |
 
 - Private keys are unencrypted PKCS#8 PEM (`PRIVATE KEY`) written with 0600 files in a 0700 directory (best-effort `os.Chmod` on Windows).
-- If all eight existing private keys parse and match their expected algorithm/key type, they are reused and not rewritten. `--force` regenerates all eight. Missing or invalid sets are regenerated.
-- `keys/public/jwks.json` contains all eight public JWKs with `kid`, `alg`, `use: "sig"` and public fields only. RSA keys use `kty: "RSA"`, EC keys use `kty: "EC"` with `crv`, and ML-DSA keys use the RFC 9964 AKP form (`kty: "AKP"`, `alg`, `pub`). No private fields or private material are written to the public file.
+- If all nine existing private keys parse and match their expected algorithm/key type, they are reused and not rewritten. `--force` regenerates all nine. Missing or invalid sets are regenerated.
+- `keys/public/jwks.json` contains all nine public JWKs with `kid`, `alg`, `use: "sig"` and public fields only. RSA keys use `kty: "RSA"`, EC keys use `kty: "EC"` with `crv`, ML-DSA keys use the RFC 9964 AKP form (`kty: "AKP"`, `alg`, `pub`), and EdDSA keys use OKP (`kty: "OKP"`, `crv: "Ed25519"`, `x`). No private fields or private material are written to the public file.
 - Key generation and the key summary never print private material.
 
 ## JWKS server (`go run ./jwks-server`)
@@ -222,10 +224,10 @@ Flags: `--addr` (default `127.0.0.1:9001`), `--keys-dir` (default `keys`). Logs 
 |---|---|
 | `GET /.well-known/jwks.json` | Public JWKS JSON (`application/json`) |
 | `GET /jwks.json` | Same public JWKS JSON |
-| `GET /keys` | Inventory `{"keys":[{"kid","kty","alg","use","crv"?}, ...]}`; `crv` is present only for `EC` keys |
+| `GET /keys` | Inventory `{"keys":[{"kid","kty","alg","use","crv"?}, ...]}`; `crv` is present only for `EC` and `OKP` keys |
 | `GET /health` | `{"status":"ok"}` |
 
-On startup the server loads and validates `keys/public/jwks.json`. If that file is missing or invalid, it builds the public JWKS in memory from the eight private keys under `keys/private/`. It never serves private key material; the loader rejects JWKS documents containing private or unexpected JWK fields. Non-GET requests return `405` JSON with `Allow: GET`; unknown paths return `404` JSON.
+On startup the server loads and validates `keys/public/jwks.json`. If that file is missing or invalid, it builds the public JWKS in memory from the nine private keys under `keys/private/`. It never serves private key material; the loader rejects JWKS documents containing private or unexpected JWK fields. Non-GET requests return `405` JSON with `Allow: GET`; unknown paths return `404` JSON.
 
 ## Token generator (`go run ./token-gen`)
 
@@ -233,7 +235,7 @@ Prints exactly one compact JWS line on stdout; all errors go to stderr with a no
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--alg` | `ML-DSA-65` | One of the eight supported algorithms; anything else (including `none`, `HS*`, `RS1`) is rejected |
+| `--alg` | `ML-DSA-65` | One of the nine supported algorithms; anything else (including `none`, `HS*`, `RS1`) is rejected |
 | `--sub` | `lochan` | `sub` claim |
 | `--aud` | `resource-api` | `aud` claim |
 | `--issuer` | `http://localhost:9001` | `iss` claim |
@@ -241,6 +243,7 @@ Prints exactly one compact JWS line on stdout; all errors go to stderr with a no
 | `--scope` | `read write` | Split on whitespace and commas into a JSON array claim |
 | `--client-id` | `test-client` | `client_id` claim |
 | `--keys-dir` | `keys` | Directory containing `private/` keys |
+| `--payload-pad-bytes` | `0` | Add a synthetic `app_data` claim of exactly this many bytes to the payload (fat-JWT scenario; `1024` = 1 KiB of application data). Must be `>= 0` |
 
 Protected JWS header: `alg`, `kid` matching the key, `typ: "JWT"`. Claims:
 
@@ -303,8 +306,8 @@ Controlled-rate benchmark. Tokens for the selected algorithms are signed once in
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--alg` | `mixed` | `none` (no `Authorization` header baseline), `mixed`, or one of the eight algorithms |
-| `--mix` | empty | Only valid with `--alg mixed`; e.g. `PS256=2,ML-DSA-65=1` (positive finite weights). Default is equal weights over all eight algorithms |
+| `--alg` | `mixed` | `none` (no `Authorization` header baseline), `mixed`, or one of the nine algorithms |
+| `--mix` | empty | Only valid with `--alg mixed`; e.g. `PS256=2,ML-DSA-65=1` (positive finite weights). Default is equal weights over all nine algorithms |
 | `--rate` | `1000` | Target requests/second |
 | `--duration` | `10s` | Dispatch window |
 | `--concurrency` | `100` | Maximum in-flight requests |
@@ -312,6 +315,7 @@ Controlled-rate benchmark. Tokens for the selected algorithms are signed once in
 | `--method` | `GET` | HTTP method |
 | `--keys-dir` | `keys` | Private key directory (not read for `--alg none`) |
 | `--pool-size` | `16` | Pre-generated tokens per selected algorithm |
+| `--payload-pad-bytes` | `0` | Add a synthetic `app_data` claim of exactly this many bytes to every pooled token (fat-JWT scenario; `1024` = 1 KiB). Recorded as `payload_pad_bytes` in the JSON summary `config` |
 | `--token-ttl` | `1h` | Requested token TTL. Effective TTL is `max(token-ttl, duration + 5m + 1s)`, guaranteeing `exp >= now + duration + 5m` |
 | `--timeout` | `5s` | Per-request timeout (including reading the response body) |
 | `--max-conns-per-host` | `0` | `http.Transport.MaxConnsPerHost` (`0` = unlimited) |
@@ -339,7 +343,7 @@ Examples:
 # Baseline without Authorization header
 go run ./loadgen --alg none --rate 1000 --duration 10s --json-out results/none.json --csv-out results/none.csv
 
-# Equal-weight mixed load over all eight algorithms
+# Equal-weight mixed load over all nine algorithms
 go run ./loadgen --alg mixed --rate 1000 --duration 10s --json-out results/mixed.json --csv-out results/mixed.csv
 
 # Custom weighted mix against Gorp
@@ -366,4 +370,4 @@ cd gorp-lab
 go test ./...
 ```
 
-The tests cover key generation/reuse, PKCS#8 round trips, public-only JWKS validation and inventory, all eight sign/verify paths (including ML-DSA), negative claim modes, invalid-signature structure and verification failure, identity header parsing, mix validation and weighting, token-pool distribution and round-robin, scheduling helpers, percentiles and summary/CSV output, server handlers, and loadgen end-to-end runs against `httptest` servers.
+The tests cover key generation/reuse, PKCS#8 round trips, public-only JWKS validation and inventory, all nine sign/verify paths (including ML-DSA and EdDSA), fat-payload (`app_data`) claim construction, negative claim modes, invalid-signature structure and verification failure, identity header parsing, mix validation and weighting, token-pool distribution and round-robin, scheduling helpers, percentiles and summary/CSV output, server handlers, and loadgen end-to-end runs against `httptest` servers.

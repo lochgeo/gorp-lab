@@ -32,7 +32,7 @@ type Plan struct {
 
 // BuildPlan validates --alg and --mix and returns the algorithms and weights.
 // The --mix flag is accepted only with --alg mixed. Mixed defaults to equal
-// weights for all eight signing algorithms.
+// weights for all nine signing algorithms.
 func BuildPlan(alg, mix string) (*Plan, error) {
 	alg = strings.TrimSpace(alg)
 	mix = strings.TrimSpace(mix)

@@ -98,6 +98,35 @@ func TestBuildClaimsDefault(t *testing.T) {
 	}
 }
 
+func TestBuildClaimsFatPayload(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+
+	opts := defaultOpts("PS256")
+	opts.PayloadPadBytes = FatPayloadBytes
+	claims, err := BuildClaims(opts, now)
+	if err != nil {
+		t.Fatalf("BuildClaims fat: %v", err)
+	}
+	if len(claims.AppData) != FatPayloadBytes {
+		t.Errorf("app_data len = %d, want %d", len(claims.AppData), FatPayloadBytes)
+	}
+	if claims.AppData != FatPayload(FatPayloadBytes) {
+		t.Error("app_data does not match FatPayload(FatPayloadBytes)")
+	}
+	if got := FatPayload(5); got != "01234" {
+		t.Errorf("FatPayload(5) = %q, want %q", got, "01234")
+	}
+	if got := FatPayload(0); got != "" {
+		t.Errorf("FatPayload(0) = %q, want empty", got)
+	}
+
+	opts = defaultOpts("PS256")
+	opts.PayloadPadBytes = -1
+	if _, err := BuildClaims(opts, now); err == nil {
+		t.Error("BuildClaims with negative PayloadPadBytes: want error, got nil")
+	}
+}
+
 func TestBuildClaimsNegativeModes(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 

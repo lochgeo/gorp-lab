@@ -53,6 +53,7 @@ func TestSpecContract(t *testing.T) {
 		{"ML-DSA-44", "mldsa-44.pem", "mldsa-44-001", FamilyMLDSA, 0, ""},
 		{"ML-DSA-65", "mldsa-65.pem", "mldsa-65-001", FamilyMLDSA, 0, ""},
 		{"ML-DSA-87", "mldsa-87.pem", "mldsa-87-001", FamilyMLDSA, 0, ""},
+		{"EdDSA", "ed25519.pem", "ed25519-001", FamilyEdDSA, 0, "Ed25519"},
 	}
 	specs := Specs()
 	if len(specs) != len(want) {
@@ -80,7 +81,7 @@ func TestSpecContract(t *testing.T) {
 		}
 	}
 	algs := SupportedAlgorithms()
-	if strings.Join(algs, ",") != "PS256,PS384,RS256,ES256,ES384,ML-DSA-44,ML-DSA-65,ML-DSA-87" {
+	if strings.Join(algs, ",") != "PS256,PS384,RS256,ES256,ES384,ML-DSA-44,ML-DSA-65,ML-DSA-87,EdDSA" {
 		t.Errorf("SupportedAlgorithms() = %v", algs)
 	}
 }
@@ -154,8 +155,8 @@ func TestGenerateWriteLoadAndJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildPublicSet: %v", err)
 	}
-	if len(ps.Keys) != 8 || len(ps.Infos) != 8 {
-		t.Fatalf("public set has %d keys / %d infos, want 8/8", len(ps.Keys), len(ps.Infos))
+	if len(ps.Keys) != 9 || len(ps.Infos) != 9 {
+		t.Fatalf("public set has %d keys / %d infos, want 9/9", len(ps.Keys), len(ps.Infos))
 	}
 	if bytes.Contains(ps.JSON, []byte("PRIVATE KEY")) || bytes.Contains(ps.JSON, []byte("priv")) {
 		t.Fatalf("public JWKS appears to contain private material")
@@ -183,8 +184,8 @@ func TestGenerateWriteLoadAndJWKS(t *testing.T) {
 	if err := json.Unmarshal(fromDisk.JSON, &doc); err != nil {
 		t.Fatalf("unmarshal JWKS: %v", err)
 	}
-	if len(doc.Keys) != 8 {
-		t.Fatalf("JWKS contains %d keys, want 8", len(doc.Keys))
+	if len(doc.Keys) != 9 {
+		t.Fatalf("JWKS contains %d keys, want 9", len(doc.Keys))
 	}
 	privateFields := []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"}
 	for i, rawKey := range doc.Keys {
@@ -211,6 +212,14 @@ func TestGenerateWriteLoadAndJWKS(t *testing.T) {
 			}
 			if _, ok := rawKey["y"]; !ok {
 				t.Errorf("EC JWK %s missing y", spec.Name)
+			}
+		} else if spec.Family == FamilyEdDSA {
+			assertStringField(t, rawKey, "crv", "Ed25519")
+			if _, ok := rawKey["x"]; !ok {
+				t.Errorf("OKP JWK %s missing x", spec.Name)
+			}
+			if _, exists := rawKey["y"]; exists {
+				t.Errorf("OKP JWK %s unexpectedly has y", spec.Name)
 			}
 		} else if _, exists := rawKey["crv"]; exists {
 			t.Errorf("non-EC JWK %s unexpectedly has crv", spec.Name)
@@ -241,7 +250,7 @@ func TestGenerateWriteLoadAndJWKS(t *testing.T) {
 
 		info := ps.Infos[i]
 		wantCrv := ""
-		if spec.Family == FamilyEC {
+		if spec.Family == FamilyEC || spec.Family == FamilyEdDSA {
 			wantCrv = spec.curveName()
 		}
 		wantInfo := KeyInfo{Kid: spec.Kid, Kty: keyTypeForFamily(spec.Family), Alg: spec.Name, Use: "sig", Crv: wantCrv}
@@ -338,7 +347,7 @@ func TestParsePublicJWKSRejectsInvalidDocuments(t *testing.T) {
 			mutate: func(t *testing.T, keys []map[string]any) []byte {
 				return marshal(t, keys[:7])
 			},
-			want: "must contain 8 keys",
+			want: "must contain 9 keys",
 		},
 		{
 			name: "missing kid",

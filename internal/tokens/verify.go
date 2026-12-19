@@ -28,7 +28,7 @@ func allowedJOSEAlgorithms() []jose.SignatureAlgorithm {
 }
 
 // VerifyCompact parses, cryptographically verifies and decodes a compact JWS
-// against jwks. Only the eight lab algorithms are accepted, the protected kid
+// against jwks. Only the nine lab algorithms are accepted, the protected kid
 // must select a key advertising the same alg, and typ must be JWT.
 func VerifyCompact(token string, jwks *jose.JSONWebKeySet) (*Verified, error) {
 	if jwks == nil {

@@ -6,7 +6,7 @@ endif
 export RATE DURATION CONCURRENCY URL
 
 .PHONY: setup keys lab-up lab-down lab-status build test vet e2e token \
-        load-rsa load-ecc load-mldsa44 load-mldsa65 load-mldsa87 load-mixed mixed benchmark
+        load-rsa load-ecc load-mldsa44 load-mldsa65 load-mldsa87 load-eddsa load-mixed mixed benchmark
 
 setup:
 	go mod download
@@ -52,6 +52,9 @@ load-mldsa65:
 
 load-mldsa87:
 	bash load.sh ML-DSA-87
+
+load-eddsa:
+	bash load.sh EdDSA
 
 load-mixed:
 	bash load-mixed.sh

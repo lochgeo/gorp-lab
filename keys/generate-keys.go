@@ -1,4 +1,4 @@
-// Command keys generates the eight deterministic-name development signing keys
+// Command keys generates the nine deterministic-name development signing keys
 // used by the gorp-lab fixtures, then writes their public JWKS.
 //
 // Usage:
@@ -28,7 +28,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	force := fs.Bool("force", false, "regenerate all signing keys even if valid keys already exist")
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: keys [--keys-dir keys] [--force]\n\n")
-		fmt.Fprintf(fs.Output(), "Generates 8 signing keys (PS256, PS384, RS256, ES256, ES384, ML-DSA-44, ML-DSA-65, ML-DSA-87)\n")
+		fmt.Fprintf(fs.Output(), "Generates 9 signing keys (PS256, PS384, RS256, ES256, ES384, ML-DSA-44, ML-DSA-65, ML-DSA-87, EdDSA)\n")
 		fmt.Fprintf(fs.Output(), "under keys-dir/private and writes the public JWKS to keys-dir/public/jwks.json.\n\n")
 		fs.PrintDefaults()
 	}

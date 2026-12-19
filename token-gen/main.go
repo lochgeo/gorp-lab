@@ -22,7 +22,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("token-gen", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	alg := fs.String("alg", tokens.DefaultAlg, "JWS algorithm (PS256, PS384, RS256, ES256, ES384, ML-DSA-44, ML-DSA-65, ML-DSA-87)")
+	alg := fs.String("alg", tokens.DefaultAlg, "JWS algorithm (PS256, PS384, RS256, ES256, ES384, ML-DSA-44, ML-DSA-65, ML-DSA-87, EdDSA)")
 	sub := fs.String("sub", tokens.DefaultSub, "subject claim")
 	aud := fs.String("aud", tokens.DefaultAud, "audience claim")
 	issuer := fs.String("issuer", tokens.DefaultIssuer, "issuer claim")
@@ -36,6 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	wrongAudience := fs.Bool("wrong-audience", false, "set aud to wrong-audience")
 	wrongIssuer := fs.Bool("wrong-issuer", false, "set iss to https://wrong-issuer.invalid")
 	notYetValid := fs.Bool("not-yet-valid", false, "set nbf to now+5m and exp to nbf+expires-in")
+	payloadPadBytes := fs.Int("payload-pad-bytes", 0, "add a synthetic app_data claim of this many bytes (fat-JWT scenario; 1024 = 1 KiB)")
 
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: token-gen [flags]\n\nPrints one compact JWS token on stdout.\n\n")
@@ -59,6 +60,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *expiresIn <= 0 {
 		fmt.Fprintf(stderr, "token-gen: --expires-in must be positive, got %s\n", *expiresIn)
+		return 1
+	}
+	if *payloadPadBytes < 0 {
+		fmt.Fprintf(stderr, "token-gen: --payload-pad-bytes must be >= 0, got %d\n", *payloadPadBytes)
 		return 1
 	}
 	if *expired && *notYetValid {
@@ -86,6 +91,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		WrongAudience:    *wrongAudience,
 		WrongIssuer:      *wrongIssuer,
 		NotYetValid:      *notYetValid,
+		PayloadPadBytes:  *payloadPadBytes,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "token-gen: %v\n", err)

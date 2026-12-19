@@ -100,8 +100,8 @@ func TestJWKSServerEndpoints(t *testing.T) {
 		if err := json.Unmarshal(body, &doc); err != nil {
 			t.Fatalf("GET %s invalid JSON: %v", path, err)
 		}
-		if len(doc.Keys) != 8 {
-			t.Fatalf("GET %s has %d keys, want 8", path, len(doc.Keys))
+		if len(doc.Keys) != len(labkeys.Specs()) {
+			t.Fatalf("GET %s has %d keys, want %d", path, len(doc.Keys), len(labkeys.Specs()))
 		}
 		for i, raw := range doc.Keys {
 			for _, forbidden := range []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k", "priv"} {
@@ -144,12 +144,16 @@ func TestJWKSServerEndpoints(t *testing.T) {
 				t.Errorf("/keys entry %d exposes key material field %q", i, forbidden)
 			}
 		}
-		wantKty := map[labkeys.Family]string{labkeys.FamilyRSA: "RSA", labkeys.FamilyEC: "EC", labkeys.FamilyMLDSA: "AKP"}[spec.Family]
+		wantKty := map[labkeys.Family]string{labkeys.FamilyRSA: "RSA", labkeys.FamilyEC: "EC", labkeys.FamilyMLDSA: "AKP", labkeys.FamilyEdDSA: "OKP"}[spec.Family]
 		wantFields := []string{"kid", "kty", "alg", "use"}
 		wantVals := []string{spec.Kid, wantKty, spec.Name, "sig"}
 		if spec.Family == labkeys.FamilyEC {
 			wantFields = append(wantFields, "crv")
 			wantVals = append(wantVals, spec.Curve.Params().Name)
+		}
+		if spec.Family == labkeys.FamilyEdDSA {
+			wantFields = append(wantFields, "crv")
+			wantVals = append(wantVals, "Ed25519")
 		}
 		if len(entry) != len(wantFields) {
 			t.Errorf("/keys entry %d has %d fields, want %d: %v", i, len(entry), len(wantFields), entry)
@@ -210,13 +214,13 @@ func TestNewServerFallbacksAndErrors(t *testing.T) {
 		if !strings.Contains(srv.source, "built from") {
 			t.Errorf("source = %q, want built-from-private marker", srv.source)
 		}
-		if len(srv.infos) != 8 || len(srv.jwksJSON) == 0 {
+		if len(srv.infos) != len(labkeys.Specs()) || len(srv.jwksJSON) == 0 {
 			t.Fatalf("server has %d infos / %d JWKS bytes", len(srv.infos), len(srv.jwksJSON))
 		}
 		var doc struct {
 			Keys []json.RawMessage `json:"keys"`
 		}
-		if err := json.Unmarshal(srv.jwksJSON, &doc); err != nil || len(doc.Keys) != 8 {
+		if err := json.Unmarshal(srv.jwksJSON, &doc); err != nil || len(doc.Keys) != len(labkeys.Specs()) {
 			t.Fatalf("built JWKS invalid: len=%d err=%v", len(doc.Keys), err)
 		}
 	})

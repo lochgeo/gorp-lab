@@ -12,7 +12,7 @@ import (
 )
 
 // KeyInfo is the public inventory entry returned by the JWKS server's /keys
-// endpoint. Crv is present only for EC keys.
+// endpoint. Crv is present only for EC and OKP (EdDSA) keys.
 type KeyInfo struct {
 	Kid string `json:"kid"`
 	Kty string `json:"kty"`
@@ -43,6 +43,8 @@ func keyTypeForFamily(f Family) string {
 		return "EC"
 	case FamilyMLDSA:
 		return "AKP"
+	case FamilyEdDSA:
+		return "OKP"
 	default:
 		return ""
 	}
@@ -52,10 +54,11 @@ var allowedJWKFields = map[string]map[string]bool{
 	"RSA": {"kty": true, "kid": true, "alg": true, "use": true, "n": true, "e": true},
 	"EC":  {"kty": true, "kid": true, "alg": true, "use": true, "crv": true, "x": true, "y": true},
 	"AKP": {"kty": true, "kid": true, "alg": true, "use": true, "pub": true},
+	"OKP": {"kty": true, "kid": true, "alg": true, "use": true, "crv": true, "x": true},
 }
 
 // ParsePublicJWKS validates a public JWKS document and returns its canonical
-// form. It requires exactly the eight lab algorithms, rejects any private or
+// form. It requires exactly the nine lab algorithms, rejects any private or
 // unexpected JWK fields, and verifies that each JWK matches its alg, kid and
 // key type.
 func ParsePublicJWKS(data []byte) (*PublicSet, error) {
@@ -144,7 +147,7 @@ func ParsePublicJWKS(data []byte) (*PublicSet, error) {
 		}
 
 		info := KeyInfo{Kid: kid, Kty: kty, Alg: alg, Use: use}
-		if spec.Family == FamilyEC {
+		if spec.Family == FamilyEC || spec.Family == FamilyEdDSA {
 			var crv string
 			if err := decodeStringField(fields, "crv", &crv); err != nil {
 				return nil, fmt.Errorf("JWKS key %d (%s): %w", i, alg, err)
@@ -197,7 +200,7 @@ func isPrivateJWKField(name string) bool {
 	}
 }
 
-// BuildPublicSet builds a validated public JWKS from the eight lab keys. Only
+// BuildPublicSet builds a validated public JWKS from the nine lab keys. Only
 // the public halves are serialized.
 func BuildPublicSet(keys []*Key) (*PublicSet, error) {
 	if len(keys) != len(specs) {

@@ -29,7 +29,7 @@ cleanup_on_error() {
 }
 trap cleanup_on_error EXIT
 
-if [ ! -f "$ROOT/keys/public/jwks.json" ] || [ ! -f "$ROOT/keys/private/mldsa-65.pem" ]; then
+if [ ! -f "$ROOT/keys/public/jwks.json" ] || [ ! -f "$ROOT/keys/private/mldsa-65.pem" ] || [ ! -f "$ROOT/keys/private/ed25519.pem" ]; then
   echo "==> Generating lab keys"
   (cd "$ROOT" && go run ./keys)
 fi

@@ -16,9 +16,10 @@ const (
 	FamilyRSA   Family = "RSA"
 	FamilyEC    Family = "EC"
 	FamilyMLDSA Family = "AKP"
+	FamilyEdDSA Family = "OKP"
 )
 
-// AlgSpec describes one of the eight lab signing algorithms.
+// AlgSpec describes one of the nine lab signing algorithms.
 type AlgSpec struct {
 	Name        string
 	File        string
@@ -39,16 +40,17 @@ var specs = []AlgSpec{
 	{Name: "ML-DSA-44", File: "mldsa-44.pem", Kid: "mldsa-44-001", Family: FamilyMLDSA, MLDSAParams: mldsa.MLDSA44()},
 	{Name: "ML-DSA-65", File: "mldsa-65.pem", Kid: "mldsa-65-001", Family: FamilyMLDSA, MLDSAParams: mldsa.MLDSA65()},
 	{Name: "ML-DSA-87", File: "mldsa-87.pem", Kid: "mldsa-87-001", Family: FamilyMLDSA, MLDSAParams: mldsa.MLDSA87()},
+	{Name: "EdDSA", File: "ed25519.pem", Kid: "ed25519-001", Family: FamilyEdDSA},
 }
 
-// Specs returns the eight algorithm specifications in canonical order.
+// Specs returns the nine algorithm specifications in canonical order.
 func Specs() []AlgSpec {
 	out := make([]AlgSpec, len(specs))
 	copy(out, specs)
 	return out
 }
 
-// SupportedAlgorithms returns the eight supported JWS algorithms in canonical order.
+// SupportedAlgorithms returns the nine supported JWS algorithms in canonical order.
 func SupportedAlgorithms() []string {
 	out := make([]string, len(specs))
 	for i, s := range specs {
@@ -67,8 +69,12 @@ func Lookup(alg string) (AlgSpec, bool) {
 	return AlgSpec{}, false
 }
 
-// curveName returns the JOSE curve name ("P-256", "P-384") for an EC spec.
+// curveName returns the JOSE curve name ("P-256", "P-384") for an EC spec
+// and "Ed25519" for an OKP (EdDSA) spec.
 func (s AlgSpec) curveName() string {
+	if s.Family == FamilyEdDSA {
+		return "Ed25519"
+	}
 	if s.Curve == nil {
 		return ""
 	}
@@ -85,6 +91,8 @@ func (s AlgSpec) Describe() string {
 		return "ECDSA-" + s.curveName()
 	case FamilyMLDSA:
 		return "ML-DSA"
+	case FamilyEdDSA:
+		return "Ed25519"
 	default:
 		return string(s.Family)
 	}

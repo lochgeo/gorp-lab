@@ -30,7 +30,7 @@ func TestParseConfigDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parseConfig defaults: %v", err)
 	}
-	if cfg.plan.Mode != "mixed" || cfg.plan.Label != "MIXED" || len(cfg.plan.Weights) != 8 {
+	if cfg.plan.Mode != "mixed" || cfg.plan.Label != "MIXED" || len(cfg.plan.Weights) != len(labkeys.Specs()) {
 		t.Errorf("default plan = %+v", cfg.plan)
 	}
 	if cfg.rate != 1000 || cfg.duration != 10*time.Second || cfg.concurrency != 100 {

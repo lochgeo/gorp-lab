@@ -33,6 +33,7 @@ type config struct {
 	method              string
 	keysDir             string
 	poolSize            int
+	payloadPadBytes     int
 	tokenTTL            time.Duration
 	timeout             time.Duration
 	maxConnsPerHost     int
@@ -99,8 +100,8 @@ func parseConfig(args []string, stderr io.Writer) (*config, error) {
 	fs := flag.NewFlagSet("loadgen", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	alg := fs.String("alg", "mixed", "none (no Authorization header), mixed, or one of the 8 signing algorithms")
-	mix := fs.String("mix", "", "weighted algorithms for --alg mixed, e.g. PS256=2,ML-DSA-65=1 (default: equal weights for all 8)")
+	alg := fs.String("alg", "mixed", "none (no Authorization header), mixed, or one of the 9 signing algorithms")
+	mix := fs.String("mix", "", "weighted algorithms for --alg mixed, e.g. PS256=2,ML-DSA-65=1 (default: equal weights for all 9)")
 	rate := fs.Float64("rate", 1000, "target request rate in requests/second")
 	duration := fs.Duration("duration", 10*time.Second, "dispatch window duration")
 	concurrency := fs.Int("concurrency", 100, "maximum in-flight requests")
@@ -108,6 +109,7 @@ func parseConfig(args []string, stderr io.Writer) (*config, error) {
 	method := fs.String("method", "GET", "HTTP method")
 	keysDir := fs.String("keys-dir", "keys", "directory containing private/ signing keys")
 	poolSize := fs.Int("pool-size", 16, "pre-generated tokens per algorithm")
+	payloadPad := fs.Int("payload-pad-bytes", 0, "add a synthetic app_data claim of this many bytes to every pooled token (fat-JWT scenario; 1024 = 1 KiB)")
 	tokenTTL := fs.Duration("token-ttl", time.Hour, "requested token lifetime (extended automatically when needed)")
 	timeout := fs.Duration("timeout", 5*time.Second, "per-request timeout")
 	maxConns := fs.Int("max-conns-per-host", 0, "http.Transport.MaxConnsPerHost (0 = unlimited)")
@@ -148,6 +150,9 @@ func parseConfig(args []string, stderr io.Writer) (*config, error) {
 	if *poolSize <= 0 {
 		return nil, fmt.Errorf("--pool-size must be positive, got %d", *poolSize)
 	}
+	if *payloadPad < 0 {
+		return nil, fmt.Errorf("--payload-pad-bytes must be >= 0, got %d", *payloadPad)
+	}
 	if *tokenTTL <= 0 {
 		return nil, fmt.Errorf("--token-ttl must be positive, got %s", *tokenTTL)
 	}
@@ -184,6 +189,7 @@ func parseConfig(args []string, stderr io.Writer) (*config, error) {
 		method:              *method,
 		keysDir:             *keysDir,
 		poolSize:            *poolSize,
+		payloadPadBytes:     *payloadPad,
 		tokenTTL:            *tokenTTL,
 		timeout:             *timeout,
 		maxConnsPerHost:     *maxConns,
@@ -221,7 +227,7 @@ func ensureParentDir(path string) error {
 	return nil
 }
 
-func generateTokenPool(keysDir string, plan *loadcore.Plan, poolSize int, ttl time.Duration) (map[string][]string, int, error) {
+func generateTokenPool(keysDir string, plan *loadcore.Plan, poolSize int, ttl time.Duration, payloadPadBytes int) (map[string][]string, int, error) {
 	out := make(map[string][]string, len(plan.Weights))
 	total := 0
 	scope := tokens.ParseScope(tokens.DefaultScope)
@@ -237,9 +243,10 @@ func generateTokenPool(keysDir string, plan *loadcore.Plan, poolSize int, ttl ti
 				Sub:       tokens.DefaultSub,
 				Aud:       tokens.DefaultAud,
 				Issuer:    tokens.DefaultIssuer,
-				ClientID:  tokens.DefaultClientID,
-				Scope:     scope,
-				ExpiresIn: ttl,
+				ClientID:        tokens.DefaultClientID,
+				Scope:           scope,
+				ExpiresIn:       ttl,
+				PayloadPadBytes: payloadPadBytes,
 			})
 			if err != nil {
 				return nil, 0, fmt.Errorf("pre-generate %s token: %w", w.Alg, err)
@@ -262,7 +269,7 @@ func runLoad(cfg *config) (loadcore.Summary, error) {
 		tokensGenerated int
 	)
 	if plan.Mode != "none" {
-		tokensByAlg, count, err := generateTokenPool(cfg.keysDir, plan, cfg.poolSize, effectiveTTL)
+		tokensByAlg, count, err := generateTokenPool(cfg.keysDir, plan, cfg.poolSize, effectiveTTL, cfg.payloadPadBytes)
 		if err != nil {
 			return loadcore.Summary{}, err
 		}
@@ -381,6 +388,7 @@ dispatch:
 		URL:                 cfg.url,
 		Method:              cfg.method,
 		PoolSize:            cfg.poolSize,
+		PayloadPadBytes:     cfg.payloadPadBytes,
 		TokenTTL:            cfg.tokenTTL.String(),
 		EffectiveTokenTTL:   effectiveTTL.String(),
 		Timeout:             cfg.timeout.String(),
@@ -468,8 +476,13 @@ func printHumanSummary(w io.Writer, s loadcore.Summary) {
 	if s.RequestedAlgorithm == "none" {
 		fmt.Fprintf(w, "tokens: none (no Authorization header)\n")
 	} else {
-		fmt.Fprintf(w, "tokens: %d pre-generated (pool=%d/alg, ttl=%s, effective_ttl=%s)\n",
-			s.TokensGenerated, s.Config.PoolSize, s.Config.TokenTTL, s.Config.EffectiveTokenTTL)
+		if s.Config.PayloadPadBytes > 0 {
+			fmt.Fprintf(w, "tokens: %d pre-generated (pool=%d/alg, ttl=%s, effective_ttl=%s, payload_pad_bytes=%d)\n",
+				s.TokensGenerated, s.Config.PoolSize, s.Config.TokenTTL, s.Config.EffectiveTokenTTL, s.Config.PayloadPadBytes)
+		} else {
+			fmt.Fprintf(w, "tokens: %d pre-generated (pool=%d/alg, ttl=%s, effective_ttl=%s)\n",
+				s.TokensGenerated, s.Config.PoolSize, s.Config.TokenTTL, s.Config.EffectiveTokenTTL)
+		}
 	}
 	fmt.Fprintf(w, "result: scheduled=%d dispatched=%d completed=%d errors=%d (%.2f%%) elapsed=%s rps=%.2f\n",
 		s.Totals.Scheduled, s.Totals.Dispatched, s.Totals.Completed, s.Totals.Errors, s.ErrorRate*100,

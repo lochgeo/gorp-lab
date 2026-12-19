@@ -51,8 +51,14 @@ URL_HEALTH="http://127.0.0.1:8080/health"
 
 run_case "baseline-no-token" --alg none --url "$URL_HEALTH" --rate "$RATE" --duration "$DURATION" --concurrency "$CONCURRENCY"
 
-for alg in PS256 PS384 RS256 ES256 ES384 ML-DSA-44 ML-DSA-65 ML-DSA-87; do
+for alg in PS256 PS384 RS256 ES256 ES384 ML-DSA-44 ML-DSA-65 ML-DSA-87 EdDSA; do
   run_case "$alg" --alg "$alg" --url "$URL_WHOAMI" --rate "$RATE" --duration "$DURATION" --concurrency "$CONCURRENCY"
+done
+
+# Fat-JWT scenario: every pooled token carries a 1 KiB synthetic app_data
+# claim, measuring parse/verify/copy cost for application-sized payloads.
+for alg in PS256 PS384 RS256 ES256 ES384 ML-DSA-44 ML-DSA-65 ML-DSA-87 EdDSA; do
+  run_case "fat-$alg" --alg "$alg" --payload-pad-bytes 1024 --url "$URL_WHOAMI" --rate "$RATE" --duration "$DURATION" --concurrency "$CONCURRENCY"
 done
 
 run_case "mixed" --alg mixed --url "$URL_WHOAMI" --rate "$RATE" --duration "$DURATION" --concurrency "$CONCURRENCY"

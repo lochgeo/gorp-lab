@@ -21,6 +21,10 @@ const (
 
 	WrongAudience = "wrong-audience"
 	WrongIssuer   = "https://wrong-issuer.invalid"
+
+	// FatPayloadBytes is the app_data padding size used by the benchmark
+	// suite's fat-JWT scenario: a 1 KiB synthetic application-data claim.
+	FatPayloadBytes = 1024
 )
 
 // Claims is the JWT payload emitted by token-gen and loadgen. Scope is always
@@ -35,6 +39,10 @@ type Claims struct {
 	Scope    []string `json:"scope"`
 	ClientID string   `json:"client_id"`
 	TenantID string   `json:"tenant_id,omitempty"`
+
+	// AppData is a synthetic application-data claim used by the fat-JWT
+	// benchmark scenario. It is omitted unless a payload pad was requested.
+	AppData string `json:"app_data,omitempty"`
 }
 
 // GenerateOptions controls claim construction and token signing.
@@ -47,6 +55,10 @@ type GenerateOptions struct {
 	TenantID  string
 	Scope     []string
 	ExpiresIn time.Duration
+
+	// PayloadPadBytes, when positive, adds an app_data claim of exactly this
+	// many bytes (the fat-JWT scenario). Zero leaves the claim out.
+	PayloadPadBytes int
 
 	InvalidSignature bool
 	Expired          bool
@@ -70,10 +82,24 @@ func ParseScope(raw string) []string {
 	return parts
 }
 
+// FatPayload returns a deterministic synthetic application-data value of
+// exactly n bytes (the repeating hex alphabet, truncated). n <= 0 yields "".
+func FatPayload(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	const alphabet = "0123456789abcdef"
+	s := strings.Repeat(alphabet, n/len(alphabet)+1)
+	return s[:n]
+}
+
 // BuildClaims constructs claims for opts at creation time now.
 func BuildClaims(opts GenerateOptions, now time.Time) (Claims, error) {
 	if opts.ExpiresIn <= 0 {
 		return Claims{}, fmt.Errorf("expires-in must be positive, got %s", opts.ExpiresIn)
+	}
+	if opts.PayloadPadBytes < 0 {
+		return Claims{}, fmt.Errorf("payload-pad-bytes must be >= 0, got %d", opts.PayloadPadBytes)
 	}
 	if opts.Expired && opts.NotYetValid {
 		return Claims{}, errors.New("--expired and --not-yet-valid are mutually exclusive")
@@ -92,6 +118,7 @@ func BuildClaims(opts GenerateOptions, now time.Time) (Claims, error) {
 		Scope:    scope,
 		ClientID: opts.ClientID,
 		TenantID: opts.TenantID,
+		AppData:  FatPayload(opts.PayloadPadBytes),
 	}
 
 	if opts.Expired {
