@@ -1,0 +1,115 @@
+server:
+  listen: ":8080"
+  max_header_bytes: 1048576
+  max_request_body_bytes: 1048576
+  max_url_length: 8192
+  max_in_flight: 5000
+  request_id_header: "X-Request-Id"
+  drain_delay: 1s
+  shutdown_timeout: 10s
+  read_header_timeout: 10s
+  idle_timeout: 120s
+
+metrics:
+  listen: ":9090"
+
+admin:
+  listen: "127.0.0.1:9091"
+  pprof_enabled: false
+
+logging:
+  access_log_sample_rate: 0
+
+token:
+  clock_skew: 30s
+  max_size_bytes: 12288
+  algorithms:
+    - PS256
+    - PS384
+    - RS256
+    - ES256
+    - ES384
+    - ML-DSA-44
+    - ML-DSA-65
+    - ML-DSA-87
+
+headers:
+  allowlist_file: "headers.allowlist.yaml"
+  identity:
+    authenticated: "X-Gorp-Authenticated"
+    subject: "X-Gorp-Subject"
+    issuer: "X-Gorp-Issuer"
+    client_id: "X-Gorp-Client-Id"
+    audience: "X-Gorp-Audience"
+    scope: "X-Gorp-Scope"
+    token_expiry: "X-Gorp-Token-Expiry"
+    extra_claims:
+      X-Gorp-Tenant: tenant_id
+  response_headers:
+    strip:
+      - Server
+      - X-Powered-By
+    set:
+      X-Content-Type-Options: nosniff
+      X-Gorp-Proxy: gorp-lab
+
+issuers:
+  - issuer: "http://localhost:9001"
+    jwks_url: "http://127.0.0.1:9001/.well-known/jwks.json"
+    audiences:
+      - resource-api
+    algorithms:
+      - PS256
+      - PS384
+      - RS256
+      - ES256
+      - ES384
+      - ML-DSA-44
+      - ML-DSA-65
+      - ML-DSA-87
+    refresh_interval: 5m
+    refresh_timeout: 5s
+
+routes:
+  - path: "/health"
+    upstream: "http://127.0.0.1:9002"
+    auth: false
+  - path: "/admin"
+    upstream: "http://127.0.0.1:9002"
+    auth: true
+    required_scopes: [admin]
+  - path: "/echo"
+    upstream: "http://127.0.0.1:9002"
+    auth: true
+    allowed_issuers:
+      - "http://localhost:9001"
+    allowed_audiences:
+      - resource-api
+    header_allowlist:
+      - X-Only-This
+      - X-Request-Id
+    upstream_timeout: 5s
+    request_timeout: 10s
+    upstream_cooldown: 2s
+    retries: 1
+    max_in_flight: 200
+    max_idle_conns: 128
+    max_idle_conns_per_host: 64
+    max_conns_per_host: 0
+  - path: "/echo-auth"
+    upstream: "http://127.0.0.1:9002"
+    auth: true
+    forward_authorization: true
+    allowed_issuers:
+      - "http://localhost:9001"
+    allowed_audiences:
+      - resource-api
+    header_allowlist:
+      - X-Request-Id
+  - path: "/"
+    upstream: "http://127.0.0.1:9002"
+    auth: true
+    allowed_issuers:
+      - "http://localhost:9001"
+    allowed_audiences:
+      - resource-api
