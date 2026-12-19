@@ -23,10 +23,12 @@ type healthResponse struct {
 	Status string `json:"status"`
 }
 
-// pingResponse is returned by /ping, the plain smoke-test endpoint. It is
-// deliberately not named /health: /health on this fixture exists only as
-// the startup-script's wait target, and borrowing the name invites copying
-// it as if it were Gorp's /health/live or /health/ready endpoints.
+// pingResponse is returned by /ping. It is deliberately not named /health:
+// /health on this fixture exists only as the startup-script's wait target,
+// and borrowing the name invites copying it as if it were Gorp's
+// /health/live or /health/ready endpoints. Unlike /health, /ping (like
+// every other fixture endpoint) is gated on the Gorp-resolved identity
+// headers: checking it means going through the Gorp proxy with a valid token.
 type pingResponse struct {
 	Status  string `json:"status"`
 	Service string `json:"service"`
@@ -61,6 +63,20 @@ func newServer() *server {
 	return &server{}
 }
 
+// requireGorpIdentity gates fixture endpoints on the identity Gorp resolved
+// and injected after verifying a token. Requests that bypass Gorp (no
+// X-Gorp-Authenticated identity) are unauthorized — check them through the
+// proxy instead. /health is the one exemption: the startup scripts wait on
+// it directly before Gorp (and its tokens) exist.
+func requireGorpIdentity(w http.ResponseWriter, r *http.Request) (identity.Identity, bool) {
+	id, authenticated := identity.FromHeaders(r.Header)
+	if !authenticated {
+		writeJSON(w, http.StatusUnauthorized, errorResponse{Error: "unauthorized"})
+		return id, false
+	}
+	return id, true
+}
+
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/health":
@@ -72,22 +88,28 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !requireGET(w, r) {
 			return
 		}
+		if _, ok := requireGorpIdentity(w, r); !ok {
+			return
+		}
 		writeJSON(w, http.StatusOK, pingResponse{Status: "ok", Service: "resource-server"})
 	case "/whoami":
 		if !requireGET(w, r) {
 			return
 		}
-		id, authenticated := identity.FromHeaders(r.Header)
-		if !authenticated {
-			id = identity.Empty()
+		id, ok := requireGorpIdentity(w, r)
+		if !ok {
+			return
 		}
 		writeJSON(w, http.StatusOK, whoamiResponse{
 			Status:   "ok",
 			Identity: id,
-			Gateway:  gatewayInfo{Authenticated: authenticated},
+			Gateway:  gatewayInfo{Authenticated: true},
 		})
 	case "/echo", "/echo-auth":
 		if !requireGET(w, r) {
+			return
+		}
+		if _, ok := requireGorpIdentity(w, r); !ok {
 			return
 		}
 		headers := r.Header
@@ -104,6 +126,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case "/headers":
 		if !requireGET(w, r) {
+			return
+		}
+		if _, ok := requireGorpIdentity(w, r); !ok {
 			return
 		}
 		writeJSON(w, http.StatusOK, identity.RawHeaders(r.Header))

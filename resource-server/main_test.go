@@ -33,7 +33,7 @@ func request(t *testing.T, client *http.Client, method, url string, headers map[
 	return resp, body
 }
 
-func TestHealthAndUnauthenticatedWhoami(t *testing.T) {
+func TestHealthOpenWhoamiGated(t *testing.T) {
 	ts := httptest.NewServer(newServer())
 	defer ts.Close()
 	client := ts.Client()
@@ -56,26 +56,13 @@ func TestHealthAndUnauthenticatedWhoami(t *testing.T) {
 		},
 		"empty": {"X-Gorp-Authenticated": ""},
 	} {
-		t.Run("whoami unauthenticated "+name, func(t *testing.T) {
+		t.Run("whoami requires Gorp identity "+name, func(t *testing.T) {
 			resp, body := request(t, client, http.MethodGet, ts.URL+"/whoami", headers)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			if resp.StatusCode != http.StatusUnauthorized || strings.TrimSpace(string(body)) != `{"error":"unauthorized"}` {
+				t.Fatalf("status/body = %d %q, want 401 unauthorized", resp.StatusCode, body)
 			}
 			if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 				t.Errorf("Content-Type = %q", ct)
-			}
-			if !strings.Contains(string(body), `"audience":[]`) || !strings.Contains(string(body), `"scope":[]`) {
-				t.Errorf("empty identity arrays should encode as []: %s", body)
-			}
-			var got whoamiResponse
-			if err := json.Unmarshal(body, &got); err != nil {
-				t.Fatalf("decode response: %v", err)
-			}
-			if got.Status != "ok" || got.Gateway.Authenticated {
-				t.Errorf("status/gateway = %q/%v", got.Status, got.Gateway.Authenticated)
-			}
-			if !reflect.DeepEqual(got.Identity, identity.Empty()) {
-				t.Errorf("identity = %+v, want empty identity", got.Identity)
 			}
 		})
 	}
@@ -84,10 +71,29 @@ func TestHealthAndUnauthenticatedWhoami(t *testing.T) {
 func TestPing(t *testing.T) {
 	ts := httptest.NewServer(newServer())
 	defer ts.Close()
+	client := ts.Client()
 
-	resp, body := request(t, ts.Client(), http.MethodGet, ts.URL+"/ping", nil)
+	// Direct access without Gorp-resolved identity headers is unauthorized;
+	// /ping is meant to be checked through the Gorp proxy with a valid token.
+	for name, headers := range map[string]map[string]string{
+		"absent": nil,
+		"false":  {"X-Gorp-Authenticated": "false", "X-Gorp-Subject": "lochan"},
+	} {
+		resp, body := request(t, client, http.MethodGet, ts.URL+"/ping", headers)
+		if resp.StatusCode != http.StatusUnauthorized || strings.TrimSpace(string(body)) != `{"error":"unauthorized"}` {
+			t.Fatalf("/ping %s = %d %q, want 401 unauthorized", name, resp.StatusCode, body)
+		}
+	}
+
+	resp, body := request(t, client, http.MethodGet, ts.URL+"/ping", map[string]string{
+		"X-Gorp-Authenticated": "true",
+		"X-Gorp-Subject":       "lochan",
+		"X-Gorp-Issuer":        "http://localhost:9001",
+		"X-Gorp-Audience":      "resource-api",
+		"X-Gorp-Scope":         "read write",
+	})
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"status":"ok","service":"resource-server"}` {
-		t.Fatalf("/ping = %d %q", resp.StatusCode, body)
+		t.Fatalf("/ping authenticated = %d %q", resp.StatusCode, body)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
 		t.Errorf("/ping Content-Type = %q", ct)
@@ -193,8 +199,17 @@ func TestEcho(t *testing.T) {
 		t.Errorf("User-Agent missing from echo headers: %v", got.Headers)
 	}
 
-	// No query string encodes as empty string, not omitted.
+	// Direct access without Gorp-resolved identity headers is unauthorized.
 	resp, body = request(t, client, http.MethodGet, ts.URL+"/echo", nil)
+	if resp.StatusCode != http.StatusUnauthorized || strings.TrimSpace(string(body)) != `{"error":"unauthorized"}` {
+		t.Fatalf("unauthenticated /echo = %d %q, want 401", resp.StatusCode, body)
+	}
+
+	// No query string encodes as empty string, not omitted.
+	resp, body = request(t, client, http.MethodGet, ts.URL+"/echo", map[string]string{
+		"X-Gorp-Authenticated": "true",
+		"X-Gorp-Subject":       "lochan",
+	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
@@ -254,22 +269,30 @@ func TestHeaders(t *testing.T) {
 		t.Fatalf("/headers = %#v, want %#v", got, want)
 	}
 
+	// Without Gorp-resolved identity headers /headers is unauthorized, even
+	// when other X-Gorp-* headers are present.
 	resp, body = request(t, client, http.MethodGet, ts.URL+"/headers", nil)
-	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{}` {
-		t.Errorf("empty /headers = %d %q, want 200 {}", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusUnauthorized || strings.TrimSpace(string(body)) != `{"error":"unauthorized"}` {
+		t.Fatalf("unauthenticated /headers = %d %q, want 401", resp.StatusCode, body)
+	}
+	resp, body = request(t, client, http.MethodGet, ts.URL+"/headers", map[string]string{"X-Gorp-Foo": "bar"})
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("raw unauthenticated /headers = %d %q, want 401", resp.StatusCode, body)
 	}
 
-	// Raw X-Gorp-* headers are reported even when unauthenticated.
-	resp, body = request(t, client, http.MethodGet, ts.URL+"/headers", map[string]string{"X-Gorp-Foo": "bar"})
+	// Authenticated with only the marker header reports just that header.
+	resp, body = request(t, client, http.MethodGet, ts.URL+"/headers", map[string]string{
+		"X-Gorp-Authenticated": "true",
+	})
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d", resp.StatusCode)
+		t.Fatalf("authenticated-empty /headers = %d %q, want 200", resp.StatusCode, body)
 	}
 	got = nil
 	if err := json.Unmarshal(body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, map[string]string{"X-Gorp-Foo": "bar"}) {
-		t.Errorf("raw /headers = %#v", got)
+	if !reflect.DeepEqual(got, map[string]string{"X-Gorp-Authenticated": "true"}) {
+		t.Errorf("authenticated-empty /headers = %#v", got)
 	}
 }
 

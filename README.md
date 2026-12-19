@@ -46,7 +46,7 @@ Once running:
 - Gorp metrics: `http://127.0.0.1:9090/metrics`
 - Gorp admin: `http://127.0.0.1:9091/admin/status` and `/admin/jwks`
 - JWKS server: `http://127.0.0.1:9001/.well-known/jwks.json`
-- Resource echo server: `http://127.0.0.1:9002/ping` (plain smoke check), `/whoami` and `/echo` (via Gorp)
+- Resource echo server: `/whoami` and `/echo` via Gorp; `/ping` via Gorp with a token (direct `:9002/ping` returns `401` — see the endpoint table below)
 - The resource server's own `/health` exists only as a startup-script wait target. It is **not** Gorp's health endpoint — see the endpoint table under [Benchmarking Gorp properly](#benchmarking-gorp-properly).
 
 Other common commands:
@@ -86,11 +86,11 @@ Many endpoints share the name `/health`. They belong to different processes — 
 | `http://127.0.0.1:8080/health/live` | Gorp proxy | Process is up | Liveness |
 | `http://127.0.0.1:8080/health/ready` | Gorp proxy | JWKS loaded for every issuer **and** not draining | **Gate benchmarks on this** |
 | `http://127.0.0.1:9090/health/live`, `/health/ready` | Gorp metrics listener | Same Gorp health handlers, metrics port | Liveness/readiness via `:9090` |
-| `http://127.0.0.1:9002/ping` | Resource-server fixture | `{"status":"ok","service":"resource-server"}` | Plain "is the fixture up?" smoke check |
+| `http://127.0.0.1:9002/ping` | Resource-server fixture | `401 {"error":"unauthorized"}` direct; `200 {"status":"ok","service":"resource-server"}` only with Gorp-resolved identity headers | Check `/ping` **through Gorp** (`http://127.0.0.1:8080/ping` with a valid token), never directly — direct access has no Gorp identity and is rejected |
 | `http://127.0.0.1:9002/health` | Resource-server fixture | `{"status":"ok"}` — exists only so `lab-up` can wait for the fixture | Nothing in Gorp-land; do not copy this pattern as your app's health endpoint |
 | `http://127.0.0.1:9001/health` | JWKS-server fixture | Same idea, for the JWKS fixture | Startup waiting only |
 
-In particular, `resource-server` `/health` returning 200 tells you **nothing** about Gorp. Benchmarks must wait for Gorp `/health/ready` = 200 (the scripts already do).
+In particular, `resource-server` `/health` returning 200 tells you **nothing** about Gorp. Benchmarks must wait for Gorp `/health/ready` = 200 (the scripts already do). Every other resource-server endpoint (`/ping`, `/whoami`, `/echo`, `/headers`) returns `401` when called directly and only answers requests carrying the identity Gorp resolved — check them through `:8080` with a token.
 
 ### The workflow, step by step
 
@@ -106,7 +106,7 @@ make keys
 # 2. Start everything; wait until gorp reports ready
 make lab-up
 curl -fsS http://127.0.0.1:8080/health/ready    # {"status":"ready"} — do not bench before this
-curl -fsS http://127.0.0.1:9002/ping            # resource fixture smoke check
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9002/ping   # expect 401: direct ping has no Gorp identity; check it via :8080/ping with a token instead
 make lab-status
 
 # 3. Sanity first: a benchmark on a broken lab measures nothing
@@ -178,11 +178,11 @@ Then run Gorp from your Gorp checkout/build (from this repo's root, the config i
 gorp --config test-config/local.yaml
 ```
 
-Generate a token and call the lab resource server directly:
+Generate a token and call the resource server **through Gorp** (direct `:9002` calls without Gorp's identity headers now get `401`):
 
 ```bash
 TOKEN=$(go run ./token-gen --alg ML-DSA-65)
-curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:9002/echo
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8080/echo
 
 # Simulate the trusted headers Gorp injects (resource-server does not verify tokens):
 curl -s http://127.0.0.1:9002/whoami \
@@ -272,7 +272,7 @@ Negative-test flags (tokens are still signed unless noted):
 
 ## Resource server (`go run ./resource-server`)
 
-Flags: `--addr` (default `127.0.0.1:9002`). Test fixture only: it trusts and reports `X-Gorp-*` headers, never verifies tokens, and logs startup only. Only `GET` is accepted on its endpoints; other methods return `405` JSON with `Allow: GET`. Unknown paths return `404` JSON.
+Flags: `--addr` (default `127.0.0.1:9002`). Test fixture only: it trusts and reports `X-Gorp-*` headers, never verifies tokens, and logs startup only. Only `GET` is accepted on its endpoints; other methods return `405` JSON with `Allow: GET`. Unknown paths return `404` JSON. Every endpoint except `/health` requires the Gorp-resolved identity (`X-Gorp-Authenticated: true` as injected by Gorp after token verification); direct access without it returns `401 {"error":"unauthorized"}` — check endpoints through the Gorp proxy with a valid token.
 
 Trusted identity header contract:
 
@@ -288,17 +288,18 @@ Trusted identity header contract:
 
 Endpoints:
 
-- `GET /ping` -> `200 {"status":"ok","service":"resource-server"}`. The plain smoke/liveness check for the fixture itself; prefer this when you just want "is the resource server up?".
+- `GET /ping` -> gated on the Gorp-resolved identity headers: with `X-Gorp-Authenticated: true` (as injected by Gorp after token verification) it returns `200 {"status":"ok","service":"resource-server"}`; without them — i.e. direct access bypassing Gorp — it returns `401 {"error":"unauthorized"}`. Check `/ping` through the Gorp proxy with a valid token (`GET http://127.0.0.1:8080/ping`), not directly.
 - `GET /health` -> `200 {"status":"ok"}`. Startup-script wait target only — not Gorp's health endpoint (Gorp serves `/health/live` and `/health/ready` on `:8080`/`:9090`; see [Benchmarking Gorp properly](#benchmarking-gorp-properly)).
-- `GET /whoami` -> HTTP `200` always:
-  - Authenticated:
+- `GET /whoami` -> gated on the Gorp-resolved identity headers like `/ping`:
+  - Authenticated (`X-Gorp-Authenticated: true`, as injected by Gorp): HTTP `200`
     `{"status":"ok","identity":{"subject":"...","issuer":"...","client_id":"...","audience":["..."],"scope":["..."],"token_expiry":"..."},"gateway":{"authenticated":true}}`
-  - Not authenticated (header absent or not `true`): HTTP `200` with `gateway.authenticated: false` and an empty identity (`""` strings and `[]` arrays, never `null`). Other `X-Gorp-*` headers are ignored in this case.
-- `GET /echo` -> request metadata:
+  - Not authenticated (header absent or not `true`): HTTP `401 {"error":"unauthorized"}` — direct access bypassing Gorp is rejected.
+- `GET /echo` -> request metadata (same identity gate; `401` without Gorp headers):
   `{"method":"GET","path":"/echo","query":"raw?query=string","headers":{"Header-Name":["value"]},"remote_addr":"127.0.0.1:54321","host":"127.0.0.1:9002"}`
   `query` is the raw query string (empty string when absent); `headers` is `map[string][]string`.
   `/echo-auth` is an alias of `/echo` used by the e2e suite to verify `forward_authorization: true`.
-- `GET /headers` -> JSON object containing only the raw `X-Gorp-*` request headers present, keyed by canonical HTTP header name (for example `X-Gorp-Client-Id`). Repeated values are joined with `", "`. This is the raw header map, not the parsed identity; empty is `{}`.
+- `GET /headers` -> JSON object containing only the raw `X-Gorp-*` request headers present, keyed by canonical HTTP header name (for example `X-Gorp-Client-Id`). Repeated values are joined with `", "`. This is the raw header map, not the parsed identity; `{}` when only `X-Gorp-Authenticated` is present. Same identity gate (`401` direct).
+- Every endpoint above except `/health` requires the Gorp-resolved identity headers. `/health` stays open only so the startup scripts can wait for the fixture before Gorp exists; it is not a pattern to copy (see the endpoint table under [Benchmarking Gorp properly](#benchmarking-gorp-properly)).
 
 ## Load generator (`go run ./loadgen`)
 
