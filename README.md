@@ -39,6 +39,7 @@ How `make lab-up` finds Gorp:
 - Default: builds Gorp from the sibling checkout at `../gorp` (override with `GORP_SRC=/path/to/gorp`).
 - Or use a prebuilt binary: `GORP_BIN=/path/to/gorp make lab-up` (also `make build`).
 - If neither is available, `lab-up` exits with instructions to clone Gorp or set `GORP_BIN`/`GORP_SRC`.
+- To benchmark the Rust port instead, run `PROXY=rrp make lab-up`: builds the sibling `../rrp` checkout with `cargo build --release` (override with `RRP_SRC=/path/to/rrp` or `RRP_BIN=/path/to/rrp`). RRP accepts the same `test-config/local.yaml` and serves the same endpoints, so e2e and benchmark parameters are identical for head-to-head runs; example: `make lab-down && PROXY=rrp make lab-up && make e2e`.
 
 Once running:
 

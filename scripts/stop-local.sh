@@ -36,5 +36,6 @@ stop_one() {
 }
 
 stop_one gorp
+stop_one rrp
 stop_one resource-server
 stop_one jwks-server

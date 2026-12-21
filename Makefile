@@ -3,7 +3,7 @@ SHELL := C:/PROGRA~1/Git/bin/bash.exe
 .SHELLFLAGS := -eu -o pipefail -c
 endif
 
-export RATE DURATION CONCURRENCY URL
+export RATE DURATION CONCURRENCY URL PROXY
 
 .PHONY: setup keys lab-up lab-down lab-status build test vet e2e token \
         load-rsa load-ecc load-mldsa44 load-mldsa65 load-mldsa87 load-eddsa load-mixed mixed benchmark

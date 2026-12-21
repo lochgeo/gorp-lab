@@ -22,3 +22,4 @@ check_one() {
 check_one jwks-server "http://127.0.0.1:9001/health"
 check_one resource-server "http://127.0.0.1:9002/health"
 check_one gorp "http://127.0.0.1:8080/health/ready"
+check_one rrp "http://127.0.0.1:8080/health/ready"

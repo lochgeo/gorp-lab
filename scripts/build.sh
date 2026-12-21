@@ -28,4 +28,17 @@ else
   fi
 fi
 
+if [ -n "${RRP_BIN:-}" ]; then
+  echo "==> Using RRP binary from RRP_BIN=$RRP_BIN (not copied)"
+else
+  RRP_SRC="${RRP_SRC:-$ROOT/../rrp}"
+  if [ -f "$RRP_SRC/Cargo.toml" ]; then
+    echo "==> Building RRP (release) from $RRP_SRC"
+    (cd "$RRP_SRC" && cargo build --release)
+    cp "$RRP_SRC/target/release/rrp$EXE" "$BIN_DIR/rrp$EXE"
+  else
+    echo "==> Skipping RRP build (source not found at $RRP_SRC; set RRP_SRC or RRP_BIN)"
+  fi
+fi
+
 echo "Built lab binaries in $BIN_DIR"
